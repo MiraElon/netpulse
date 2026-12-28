@@ -31,5 +31,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Run core unit tests
         run: cargo test -p netpulse-core
+      - name: Ensure frontend dist directory exists for Tauri check
+        shell: bash
+        run: mkdir -p dist
       - name: Check full workspace
         run: cargo check --workspace
