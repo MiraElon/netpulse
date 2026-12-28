@@ -14,6 +14,11 @@ on:
         options:
           - aarch64-apple-darwin
           - universal-apple-darwin
+      publish_release:
+        description: "同时发布到 GitHub Releases（用于一行命令自动安装）"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -73,6 +78,19 @@ jobs:
       - name: Build Unsigned Test DMG (no Apple Developer ID secrets yet)
         if: steps.sign_check.outputs.signed == 'false'
         run: npx tauri build --target ${{ env.BUILD_TARGET }}
+
+      - name: Publish Unsigned DMG to GitHub Releases
+        if: steps.sign_check.outputs.signed == 'false' && (startsWith(github.ref, 'refs/tags/v') || github.event.inputs.publish_release == 'true')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'latest' }}
+          name: "NetPulse ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'Latest' }}"
+          body: |
+            macOS 一键自动安装（免 Gatekeeper 弹窗）：
+            ```bash
+            curl -fsSL https://raw.githubusercontent.com/MiraElon/netpulse/main/scripts/install-macos.sh | bash
+            ```
+          files: target/${{ env.BUILD_TARGET }}/release/bundle/dmg/*.dmg
 
       - name: Upload DMG Artifact
         uses: actions/upload-artifact@v4
