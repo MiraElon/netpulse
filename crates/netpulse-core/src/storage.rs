@@ -11,9 +11,9 @@ use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError, SyncSender};
 use std::sync::Arc;
-use std::time::Duration;
-use tokio::sync::mpsc;
+use std::time::{Duration, Instant};
 use tracing::{error, info, warn};
 
 const CHANNEL_CAPACITY: usize = 4096;
@@ -72,12 +72,12 @@ enum WriteCommand {
 #[derive(Clone)]
 pub struct AsyncStorage {
     db_path: PathBuf,
-    tx: mpsc::Sender<WriteCommand>,
+    tx: SyncSender<WriteCommand>,
     dropped_samples: Arc<AtomicU64>,
 }
 
 impl AsyncStorage {
-    /// 初始化数据库并启动后台批量写入协程
+    /// 初始化数据库并启动独立后台写入线程（避免依赖调用方 Tokio 上下文）
     pub fn open<P: AsRef<Path>>(db_path: P, retention_days: u32) -> Result<Self> {
         let path = db_path.as_ref().to_path_buf();
         if let Some(parent) = path.parent() {
@@ -88,13 +88,15 @@ impl AsyncStorage {
         Self::cleanup_expired(&conn, retention_days)?;
         drop(conn);
 
-        let (tx, rx) = mpsc::channel(CHANNEL_CAPACITY);
+        let (tx, rx) = mpsc::sync_channel(CHANNEL_CAPACITY);
         let dropped_samples = Arc::new(AtomicU64::new(0));
         let worker_path = path.clone();
 
-        tokio::spawn(async move {
-            Self::writer_loop(worker_path, rx).await;
-        });
+        std::thread::Builder::new()
+            .name("netpulse-db-writer".to_string())
+            .spawn(move || {
+                Self::writer_loop(worker_path, rx);
+            })?;
 
         Ok(Self {
             db_path: path,
@@ -307,7 +309,7 @@ impl AsyncStorage {
         Ok(())
     }
 
-    async fn writer_loop(path: PathBuf, mut rx: mpsc::Receiver<WriteCommand>) {
+    fn writer_loop(path: PathBuf, rx: mpsc::Receiver<WriteCommand>) {
         let mut conn = match Self::init_connection(&path) {
             Ok(c) => c,
             Err(e) => {
@@ -317,30 +319,30 @@ impl AsyncStorage {
         };
 
         let mut batch: Vec<WriteCommand> = Vec::with_capacity(BATCH_MAX_SIZE);
-        let mut ticker = tokio::time::interval(Duration::from_millis(FLUSH_INTERVAL_MS));
+        let flush_interval = Duration::from_millis(FLUSH_INTERVAL_MS);
+        let mut last_flush = Instant::now();
 
         loop {
-            tokio::select! {
-                cmd = rx.recv() => {
-                    match cmd {
-                        Some(c) => {
-                            batch.push(c);
-                            if batch.len() >= BATCH_MAX_SIZE {
-                                Self::flush_batch(&mut conn, &mut batch);
-                            }
-                        }
-                        None => {
-                            if !batch.is_empty() {
-                                Self::flush_batch(&mut conn, &mut batch);
-                            }
-                            break;
-                        }
+            let wait = flush_interval.saturating_sub(last_flush.elapsed());
+            match rx.recv_timeout(wait) {
+                Ok(cmd) => {
+                    batch.push(cmd);
+                    if batch.len() >= BATCH_MAX_SIZE || last_flush.elapsed() >= flush_interval {
+                        Self::flush_batch(&mut conn, &mut batch);
+                        last_flush = Instant::now();
                     }
                 }
-                _ = ticker.tick() => {
+                Err(RecvTimeoutError::Timeout) => {
                     if !batch.is_empty() {
                         Self::flush_batch(&mut conn, &mut batch);
                     }
+                    last_flush = Instant::now();
+                }
+                Err(RecvTimeoutError::Disconnected) => {
+                    if !batch.is_empty() {
+                        Self::flush_batch(&mut conn, &mut batch);
+                    }
+                    break;
                 }
             }
         }
