@@ -1,6 +1,8 @@
 import { useCallback, useState } from "react";
 import { CheckCircle2, Play, TriangleAlert } from "lucide-react";
 import { ExecutionConsole, type ExecutionLogItem } from "../../components/ExecutionConsole";
+import { TargetInput } from "../../components/TargetInput";
+import { addTargetHistory } from "../../lib/historyStore";
 import { isTauriRuntime, queryDnsCompare } from "../../lib/ipc";
 import type { DnsCompareReport } from "../../types/probe";
 
@@ -24,6 +26,7 @@ export function DnsWorkbench() {
   const [customDns, setCustomDns] = useState("");
   const [loading, setLoading] = useState(false);
   const [report, setReport] = useState<DnsCompareReport | null>(null);
+  const [historyVersion, setHistoryVersion] = useState(0);
   const [logs, setLogs] = useState<ExecutionLogItem[]>([]);
 
   const appendLog = useCallback((level: ExecutionLogItem["level"], message: string) => {
@@ -41,6 +44,8 @@ export function DnsWorkbench() {
   const handleQuery = async () => {
     const trimmed = domain.trim();
     if (!trimmed) return;
+    addTargetHistory("dns", trimmed);
+    setHistoryVersion((v) => v + 1);
     setLoading(true);
     const t0 = performance.now();
 
@@ -77,19 +82,24 @@ export function DnsWorkbench() {
   };
 
   return (
-    <div className="space-y-4">
+    <div className="flex h-full min-h-0 flex-col gap-3.5">
       {/* 控制卡片 */}
-      <div className="mac-card space-y-3 rounded-2xl p-4">
+      <div className="mac-card shrink-0 space-y-3 rounded-2xl p-4">
         <div className="flex flex-wrap items-end gap-3">
           <div className="min-w-[220px] flex-1">
             <label className="mb-1 block text-[11px] font-medium text-black/55 dark:text-white/55">
-              目标域名
+              目标域名（支持历史记录与回车对比）
             </label>
-            <input
+            <TargetInput
+              category="dns"
               value={domain}
-              onChange={(e) => setDomain(e.target.value)}
+              onChange={setDomain}
+              onEnter={() => {
+                if (!loading) void handleQuery();
+              }}
+              disabled={loading}
+              historyVersion={historyVersion}
               placeholder="例如 www.baidu.com 或 github.com"
-              className="w-full rounded-xl border border-black/[0.1] bg-white px-3 py-1.5 font-mono text-sm text-black/90 focus:border-[#007AFF] focus:ring-2 focus:ring-[#007AFF]/20 focus:outline-none dark:border-white/[0.12] dark:bg-black/30 dark:text-white/95"
             />
           </div>
 
@@ -159,10 +169,9 @@ export function DnsWorkbench() {
       </div>
 
       {/* 结果对比表 */}
-      <div className="mac-card overflow-hidden rounded-2xl">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="border-b border-black/[0.06] bg-black/[0.02] text-black/50 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-white/50">
+      <div className="mac-card min-h-0 flex-1 overflow-auto rounded-2xl">
+        <table className="w-full text-left text-xs">
+          <thead className="sticky top-0 z-10 border-b border-black/[0.06] bg-[#f8f8fa]/95 text-black/55 backdrop-blur-md dark:border-white/[0.08] dark:bg-[#232327]/95 dark:text-white/55">
               <tr>
                 <th className="py-2.5 pl-4 pr-3 font-medium">DNS 服务器</th>
                 <th className="px-3 py-2.5 font-medium">IP</th>
@@ -211,7 +220,6 @@ export function DnsWorkbench() {
               )}
             </tbody>
           </table>
-        </div>
       </div>
 
       {/* 底部执行信息 */}

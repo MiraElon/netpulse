@@ -34,7 +34,7 @@ export function ExecutionConsole({
   const [open, setOpen] = useState(defaultOpen);
 
   return (
-    <section className="mac-card overflow-hidden rounded-2xl">
+    <section className="mac-card shrink-0 overflow-hidden rounded-2xl">
       {/* 顶部栏 */}
       <div
         onClick={() => setOpen((v) => !v)}
@@ -86,7 +86,7 @@ export function ExecutionConsole({
 
       {/* 控制台内容 */}
       {open && (
-        <div className="max-h-52 overflow-y-auto bg-black/[0.02] px-4 py-2.5 font-mono text-[11.5px] leading-relaxed dark:bg-black/25">
+        <div className="h-32 overflow-y-auto bg-black/[0.02] px-4 py-2 font-mono text-[11.5px] leading-relaxed dark:bg-black/25">
           {logs.length === 0 ? (
             <div className="py-4 text-center font-sans text-xs text-black/40 dark:text-white/40">
               暂无执行输出，发起操作后将在此实时显示执行详情

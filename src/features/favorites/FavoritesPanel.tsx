@@ -87,9 +87,9 @@ export function FavoritesPanel({ onLaunch }: FavoritesPanelProps) {
   };
 
   return (
-    <div className="space-y-4">
+    <div className="flex h-full min-h-0 flex-col gap-3.5">
       {/* 新增收藏卡片 */}
-      <div className="mac-card space-y-3 rounded-2xl p-4">
+      <div className="mac-card shrink-0 space-y-3 rounded-2xl p-4">
         <div className="flex flex-wrap items-end gap-2.5">
           <div className="w-32">
             <label className="mb-1 block text-[11px] font-medium text-black/55 dark:text-white/55">
@@ -184,7 +184,8 @@ export function FavoritesPanel({ onLaunch }: FavoritesPanelProps) {
       </div>
 
       {/* 收藏列表网格 */}
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+      <div className="min-h-0 flex-1 overflow-y-auto pr-0.5">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
         {filtered.map((fav) => (
           <div
             key={fav.id}
@@ -235,6 +236,7 @@ export function FavoritesPanel({ onLaunch }: FavoritesPanelProps) {
             该分组下暂无收藏目标
           </div>
         )}
+        </div>
       </div>
 
       {/* 底部执行信息 */}

@@ -1,6 +1,8 @@
 import { useCallback, useState } from "react";
 import { Play } from "lucide-react";
 import { ExecutionConsole, type ExecutionLogItem } from "../../components/ExecutionConsole";
+import { TargetInput } from "../../components/TargetInput";
+import { addTargetHistory } from "../../lib/historyStore";
 import { isTauriRuntime, probeHttp } from "../../lib/ipc";
 import type { HttpProbeResult } from "../../types/probe";
 
@@ -25,6 +27,7 @@ export function HttpWorkbench({ initialUrl }: HttpWorkbenchProps) {
   const [timeoutMs, setTimeoutMs] = useState(10000);
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<HttpProbeResult | null>(null);
+  const [historyVersion, setHistoryVersion] = useState(0);
   const [logs, setLogs] = useState<ExecutionLogItem[]>([]);
 
   const appendLog = useCallback((level: ExecutionLogItem["level"], message: string) => {
@@ -42,6 +45,8 @@ export function HttpWorkbench({ initialUrl }: HttpWorkbenchProps) {
   const handleRun = async () => {
     const trimmed = url.trim();
     if (!trimmed) return;
+    addTargetHistory("http", trimmed);
+    setHistoryVersion((v) => v + 1);
     setLoading(true);
     appendLog(
       "info",
@@ -81,19 +86,24 @@ export function HttpWorkbench({ initialUrl }: HttpWorkbenchProps) {
   let cumulativeOffset = 0;
 
   return (
-    <div className="space-y-4">
+    <div className="flex h-full min-h-0 flex-col gap-3.5">
       {/* 参数栏 */}
-      <div className="mac-card rounded-2xl p-4">
+      <div className="mac-card shrink-0 rounded-2xl p-4">
         <div className="flex flex-wrap items-end gap-3">
           <div className="min-w-[240px] flex-1">
             <label className="mb-1 block text-[11px] font-medium text-black/55 dark:text-white/55">
-              目标 URL
+              目标 URL（支持历史记录与回车拨测）
             </label>
-            <input
+            <TargetInput
+              category="http"
               value={url}
-              onChange={(e) => setUrl(e.target.value)}
+              onChange={setUrl}
+              onEnter={() => {
+                if (!loading) void handleRun();
+              }}
+              disabled={loading}
+              historyVersion={historyVersion}
               placeholder="https://example.com"
-              className="w-full rounded-xl border border-black/[0.1] bg-white px-3 py-1.5 font-mono text-sm text-black/90 focus:border-[#007AFF] focus:ring-2 focus:ring-[#007AFF]/20 focus:outline-none dark:border-white/[0.12] dark:bg-black/30 dark:text-white/95"
             />
           </div>
 
@@ -145,6 +155,8 @@ export function HttpWorkbench({ initialUrl }: HttpWorkbenchProps) {
         </div>
       </div>
 
+      {/* 中间滚动区：概览卡片 + 瀑布图 + 响应头 */}
+      <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto pr-0.5">
       {/* 4 项概览卡片 */}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         {[
@@ -226,6 +238,8 @@ export function HttpWorkbench({ initialUrl }: HttpWorkbenchProps) {
           </div>
         </div>
       )}
+
+      </div>
 
       {/* 底部执行信息 */}
       <ExecutionConsole

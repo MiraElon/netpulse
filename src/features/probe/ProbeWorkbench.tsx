@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Copy, Play, Square } from "lucide-react";
 import { ExecutionConsole, type ExecutionLogItem } from "../../components/ExecutionConsole";
 import { LatencyChart } from "../../components/LatencyChart";
+import { TargetInput } from "../../components/TargetInput";
+import { addTargetHistory } from "../../lib/historyStore";
 import { isTauriRuntime, onProbeSnapshot, startPing, startTcping, stopProbe } from "../../lib/ipc";
 import type { ProbeSnapshot } from "../../types/probe";
 
@@ -33,6 +35,7 @@ export function ProbeWorkbench({ mode, dark, initialTarget, initialPort }: Probe
   const [snapshot, setSnapshot] = useState<ProbeSnapshot | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [historyVersion, setHistoryVersion] = useState(0);
   const [logs, setLogs] = useState<ExecutionLogItem[]>([]);
   const lastLoggedSeqRef = useRef<number>(0);
 
@@ -96,10 +99,17 @@ export function ProbeWorkbench({ mode, dark, initialTarget, initialPort }: Probe
   const isRunning = Boolean(taskId && snapshot?.running !== false);
 
   const handleStart = async () => {
+    const trimmedTarget = target.trim();
+    if (!trimmedTarget) {
+      setErrorMsg("请输入目标主机或 IP 地址");
+      return;
+    }
     setErrorMsg(null);
     lastLoggedSeqRef.current = 0;
+    addTargetHistory(mode, trimmedTarget);
+    setHistoryVersion((v) => v + 1);
+
     const parsedCount = countInput.trim() === "" ? null : Math.max(1, Number(countInput));
-    const trimmedTarget = target.trim();
     try {
       appendLog(
         "info",
@@ -162,25 +172,29 @@ export function ProbeWorkbench({ mode, dark, initialTarget, initialPort }: Probe
   const stats = snapshot?.stats;
 
   return (
-    <div className="space-y-4">
+    <div className="flex h-full min-h-0 flex-col gap-3.5">
       {/* 参数控制卡片 */}
-      <div className="mac-card rounded-2xl p-4">
+      <div className="mac-card shrink-0 rounded-2xl p-4">
         <div className="flex flex-wrap items-end gap-3">
-          <div className="min-w-[200px] flex-1">
+          <div className="min-w-[220px] flex-1">
             <label className="mb-1 block text-[11px] font-medium text-black/55 dark:text-white/55">
-              目标主机 / IP
+              目标主机 / IP（支持历史记录与回车直连）
             </label>
-            <input
+            <TargetInput
+              category={mode}
               value={target}
-              onChange={(e) => setTarget(e.target.value)}
+              onChange={setTarget}
+              onEnter={() => {
+                if (!isRunning) void handleStart();
+              }}
               disabled={isRunning}
+              historyVersion={historyVersion}
               placeholder="例如 223.5.5.5 或 example.com"
-              className="w-full rounded-xl border border-black/[0.1] bg-white px-3 py-1.5 font-mono text-sm text-black/90 focus:border-[#007AFF] focus:ring-2 focus:ring-[#007AFF]/20 focus:outline-none disabled:opacity-60 dark:border-white/[0.12] dark:bg-black/30 dark:text-white/95 dark:focus:border-[#0A84FF]"
             />
           </div>
 
           {mode === "tcping" && (
-            <div className="w-24">
+            <div className="w-22">
               <label className="mb-1 block text-[11px] font-medium text-black/55 dark:text-white/55">
                 端口
               </label>
@@ -191,7 +205,7 @@ export function ProbeWorkbench({ mode, dark, initialTarget, initialPort }: Probe
                 value={port}
                 onChange={(e) => setPort(Number(e.target.value))}
                 disabled={isRunning}
-                className="w-full rounded-xl border border-black/[0.1] bg-white px-3 py-1.5 font-mono text-sm text-black/90 focus:border-[#007AFF] focus:ring-2 focus:ring-[#007AFF]/20 focus:outline-none disabled:opacity-60 dark:border-white/[0.12] dark:bg-black/30 dark:text-white/95"
+                className="w-full rounded-xl border border-black/[0.1] bg-white px-2.5 py-1.5 font-mono text-sm text-black/90 focus:border-[#007AFF] focus:outline-none disabled:opacity-60 dark:border-white/[0.12] dark:bg-black/30 dark:text-white/95"
               />
             </div>
           )}
@@ -208,7 +222,7 @@ export function ProbeWorkbench({ mode, dark, initialTarget, initialPort }: Probe
               value={intervalMs}
               onChange={(e) => setIntervalMs(Number(e.target.value))}
               disabled={isRunning}
-              className="w-full rounded-xl border border-black/[0.1] bg-white px-3 py-1.5 font-mono text-sm text-black/90 focus:border-[#007AFF] focus:ring-2 focus:ring-[#007AFF]/20 focus:outline-none disabled:opacity-60 dark:border-white/[0.12] dark:bg-black/30 dark:text-white/95"
+              className="w-full rounded-xl border border-black/[0.1] bg-white px-2.5 py-1.5 font-mono text-sm text-black/90 focus:border-[#007AFF] focus:outline-none disabled:opacity-60 dark:border-white/[0.12] dark:bg-black/30 dark:text-white/95"
             />
           </div>
 
@@ -224,11 +238,11 @@ export function ProbeWorkbench({ mode, dark, initialTarget, initialPort }: Probe
               value={timeoutMs}
               onChange={(e) => setTimeoutMs(Number(e.target.value))}
               disabled={isRunning}
-              className="w-full rounded-xl border border-black/[0.1] bg-white px-3 py-1.5 font-mono text-sm text-black/90 focus:border-[#007AFF] focus:ring-2 focus:ring-[#007AFF]/20 focus:outline-none disabled:opacity-60 dark:border-white/[0.12] dark:bg-black/30 dark:text-white/95"
+              className="w-full rounded-xl border border-black/[0.1] bg-white px-2.5 py-1.5 font-mono text-sm text-black/90 focus:border-[#007AFF] focus:outline-none disabled:opacity-60 dark:border-white/[0.12] dark:bg-black/30 dark:text-white/95"
             />
           </div>
 
-          <div className="w-24">
+          <div className="w-22">
             <label className="mb-1 block text-[11px] font-medium text-black/55 dark:text-white/55">
               次数
             </label>
@@ -239,7 +253,7 @@ export function ProbeWorkbench({ mode, dark, initialTarget, initialPort }: Probe
               onChange={(e) => setCountInput(e.target.value)}
               disabled={isRunning}
               placeholder="持续"
-              className="w-full rounded-xl border border-black/[0.1] bg-white px-3 py-1.5 font-mono text-sm text-black/90 focus:border-[#007AFF] focus:ring-2 focus:ring-[#007AFF]/20 focus:outline-none disabled:opacity-60 dark:border-white/[0.12] dark:bg-black/30 dark:text-white/95"
+              className="w-full rounded-xl border border-black/[0.1] bg-white px-2.5 py-1.5 font-mono text-sm text-black/90 focus:border-[#007AFF] focus:outline-none disabled:opacity-60 dark:border-white/[0.12] dark:bg-black/30 dark:text-white/95"
             />
           </div>
 
@@ -281,7 +295,7 @@ export function ProbeWorkbench({ mode, dark, initialTarget, initialPort }: Probe
       </div>
 
       {/* 6 项核心指标卡片 */}
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-6">
+      <div className="grid shrink-0 grid-cols-2 gap-3 md:grid-cols-6">
         {[
           { label: "最新延迟", value: fmtMs(stats?.last_ms) },
           { label: "平均延迟", value: fmtMs(stats?.avg_ms) },
@@ -294,10 +308,10 @@ export function ProbeWorkbench({ mode, dark, initialTarget, initialPort }: Probe
             warn: Boolean(stats && stats.loss_percent > 0),
           },
         ].map((card) => (
-          <div key={card.label} className="mac-card rounded-2xl px-3.5 py-3">
+          <div key={card.label} className="mac-card rounded-2xl px-3.5 py-2.5">
             <div className="text-[11px] text-black/45 dark:text-white/45">{card.label}</div>
             <div
-              className={`mt-1 font-mono text-sm font-semibold ${
+              className={`mt-0.5 font-mono text-sm font-semibold ${
                 card.warn
                   ? "text-[#D70015] dark:text-[#FF453A]"
                   : "text-black/90 dark:text-white/95"
@@ -309,7 +323,7 @@ export function ProbeWorkbench({ mode, dark, initialTarget, initialPort }: Probe
         ))}
       </div>
 
-      {/* 实时曲线图 */}
+      {/* 实时曲线图（自适应撑满中间空间） */}
       <LatencyChart
         samples={snapshot?.recent_samples ?? []}
         avgMs={stats?.avg_ms ?? null}

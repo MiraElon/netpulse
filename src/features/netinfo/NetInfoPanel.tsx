@@ -72,8 +72,8 @@ export function NetInfoPanel() {
   }, [refreshAll]);
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="flex h-full min-h-0 flex-col gap-3.5">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-xl font-semibold text-black/90 dark:text-white/95">本机网络详情</h2>
           <p className="text-xs text-black/50 dark:text-white/50">
@@ -99,6 +99,8 @@ export function NetInfoPanel() {
         </div>
       </div>
 
+      {/* 中间滚动区：概览卡片 + 接口列表 */}
+      <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto pr-0.5">
       {/* 顶部三卡片 */}
       <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
         <div className="mac-card rounded-2xl p-4">
@@ -210,6 +212,8 @@ export function NetInfoPanel() {
             </tbody>
           </table>
         </div>
+      </div>
+
       </div>
 
       {/* 底部执行信息 */}

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ProbeSample } from "../types/probe";
 
 interface LatencyChartProps {
@@ -10,12 +10,29 @@ interface LatencyChartProps {
 
 /**
  * Apple 风格轻量高性能 Canvas 实时延迟曲线图
+ * - 接入 ResizeObserver，窗口拉伸/缩放时自动实时重绘
  * - 适配 Retina 高 DPI 与浅色/深色 macOS 主题
- * - Apple System Blue (#007AFF) 曲线 + 柔和渐变面积填充
- * - 丢包/超时以 System Red (#FF3B30) 标点，端口拒绝以 System Orange (#FF9500) 标点
  */
-export function LatencyChart({ samples, avgMs, dark, height = 210 }: LatencyChartProps) {
+export function LatencyChart({ samples, avgMs, dark, height = 220 }: LatencyChartProps) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [size, setSize] = useState({ width: 640, height });
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const update = () => {
+      const rect = el.getBoundingClientRect();
+      setSize({
+        width: Math.max(240, Math.floor(rect.width)),
+        height: Math.max(160, Math.floor(rect.height || height)),
+      });
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [height]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -24,17 +41,19 @@ export function LatencyChart({ samples, avgMs, dark, height = 210 }: LatencyChar
     if (!ctx) return;
 
     const dpr = window.devicePixelRatio || 1;
-    const width = canvas.clientWidth || 640;
+    const { width, height: h } = size;
     canvas.width = Math.floor(width * dpr);
-    canvas.height = Math.floor(height * dpr);
-    ctx.scale(dpr, dpr);
-    ctx.clearRect(0, 0, width, height);
+    canvas.height = Math.floor(h * dpr);
+    canvas.style.width = `${width}px`;
+    canvas.style.height = `${h}px`;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, width, h);
 
-    const pad = { top: 18, right: 16, bottom: 24, left: 48 };
+    const pad = { top: 16, right: 16, bottom: 24, left: 48 };
     const plotW = Math.max(10, width - pad.left - pad.right);
-    const plotH = Math.max(10, height - pad.top - pad.bottom);
+    const plotH = Math.max(10, h - pad.top - pad.bottom);
 
-    const view = samples.slice(-160);
+    const view = samples.slice(-180);
     const validRtts = view
       .map((s) => s.rtt_ms)
       .filter((v): v is number => v !== null && Number.isFinite(v));
@@ -63,7 +82,8 @@ export function LatencyChart({ samples, avgMs, dark, height = 210 }: LatencyChar
     if (view.length === 0) {
       ctx.fillStyle = labelColor;
       ctx.font = "13px -apple-system, BlinkMacSystemFont, sans-serif";
-      ctx.fillText("点击「开始拨测」查看实时延迟趋势", pad.left + plotW / 2 - 102, pad.top + plotH / 2);
+      const text = "点击「开始拨测」查看实时延迟趋势";
+      ctx.fillText(text, pad.left + Math.max(0, plotW / 2 - 102), pad.top + plotH / 2);
       return;
     }
 
@@ -153,14 +173,14 @@ export function LatencyChart({ samples, avgMs, dark, height = 210 }: LatencyChar
 
     ctx.fillStyle = labelColor;
     ctx.font = "11px 'SF Mono', ui-monospace, monospace";
-    ctx.fillText(`#${view[0].seq}`, pad.left, height - 5);
+    ctx.fillText(`#${view[0].seq}`, pad.left, h - 5);
     const lastLabel = `#${view[view.length - 1].seq}`;
-    ctx.fillText(lastLabel, pad.left + plotW - lastLabel.length * 7, height - 5);
-  }, [samples, avgMs, dark, height]);
+    ctx.fillText(lastLabel, pad.left + plotW - lastLabel.length * 7, h - 5);
+  }, [samples, avgMs, dark, size]);
 
   return (
-    <div className="mac-card rounded-2xl p-4">
-      <div className="mb-2 flex items-center justify-between text-xs text-black/55 dark:text-white/55">
+    <div className="mac-card flex min-h-[220px] flex-1 flex-col rounded-2xl p-4">
+      <div className="mb-2 flex shrink-0 items-center justify-between text-xs text-black/55 dark:text-white/55">
         <span className="font-medium text-black/80 dark:text-white/85">实时延迟曲线</span>
         <div className="flex items-center gap-3.5 text-[11px]">
           <span className="flex items-center gap-1.5">
@@ -177,7 +197,9 @@ export function LatencyChart({ samples, avgMs, dark, height = 210 }: LatencyChar
           </span>
         </div>
       </div>
-      <canvas ref={canvasRef} style={{ width: "100%", height }} />
+      <div ref={containerRef} className="min-h-[160px] flex-1">
+        <canvas ref={canvasRef} />
+      </div>
     </div>
   );
 }

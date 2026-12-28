@@ -75,6 +75,7 @@ impl TaskManager {
 
         let storage = self.storage.clone();
         let semaphore = self.semaphore.clone();
+        let _ = &semaphore;
         let tasks = self.tasks.clone();
         let tid = task_id.clone();
 
@@ -197,6 +198,7 @@ impl TaskManager {
 
         let storage = self.storage.clone();
         let semaphore = self.semaphore.clone();
+        let _ = &semaphore;
         let tasks = self.tasks.clone();
         let tid = task_id.clone();
 
@@ -315,6 +317,7 @@ impl TaskManager {
         }
 
         let semaphore = self.semaphore.clone();
+        let _ = &semaphore;
         let tasks = self.tasks.clone();
         let tid = task_id.clone();
         let max_hops = config.max_hops.clamp(1, 64);
@@ -325,6 +328,9 @@ impl TaskManager {
 
             let mut hop_stats: Vec<OnlineStats> = (0..max_hops).map(|_| OnlineStats::new()).collect();
             let mut hop_ips: Vec<Option<String>> = vec![None; max_hops as usize];
+            let meta_cache: Arc<Mutex<HashMap<String, (Option<String>, Option<String>)>>> =
+                Arc::new(Mutex::new(HashMap::new()));
+            let mut queried_ips = std::collections::HashSet::<String>::new();
             let mut round: u64 = 0;
             let mut reached_hop: Option<u8> = None;
 
@@ -340,37 +346,62 @@ impl TaskManager {
                 round += 1;
 
                 let limit_hop = reached_hop.unwrap_or(max_hops);
-                let mut set = tokio::task::JoinSet::new();
-                for ttl in 1..=limit_hop {
-                    let sem = semaphore.clone();
-                    let tok = cancel.clone();
-                    set.spawn(async move {
-                        let permit = tokio::select! {
-                            _ = tok.cancelled() => return None,
-                            p = sem.acquire_owned() => p.ok()?,
-                        };
-                        let res = mtr::probe_hop(resolved_ip, ttl, round, timeout).await;
-                        drop(permit);
-                        Some(res)
-                    });
+                let mut round_results: Vec<mtr::HopProbeResult> = Vec::new();
+
+                #[cfg(target_os = "macos")]
+                {
+                    let res = tokio::select! {
+                        _ = cancel.cancelled() => break,
+                        r = mtr::probe_round_macos(resolved_ip, limit_hop, timeout) => r,
+                    };
+                    round_results = res;
+                }
+
+                #[cfg(not(target_os = "macos"))]
+                {
+                    let mut set = tokio::task::JoinSet::new();
+                    for ttl in 1..=limit_hop {
+                        let sem = semaphore.clone();
+                        let tok = cancel.clone();
+                        set.spawn(async move {
+                            let permit = tokio::select! {
+                                _ = tok.cancelled() => return None,
+                                p = sem.acquire_owned() => p.ok()?,
+                            };
+                            let res = mtr::probe_hop(resolved_ip, ttl, round, timeout).await;
+                            drop(permit);
+                            Some(res)
+                        });
+                    }
+                    while let Some(joined) = set.join_next().await {
+                        if let Ok(Some(res)) = joined {
+                            round_results.push(res);
+                        }
+                    }
                 }
 
                 let mut round_reached: Option<u8> = None;
-                while let Some(joined) = set.join_next().await {
-                    if let Ok(Some(res)) = joined {
-                        let idx = (res.hop - 1) as usize;
-                        if idx < hop_stats.len() {
-                            if let Some(rtt) = res.rtt_ms {
-                                hop_stats[idx].record_success(rtt);
-                            } else {
-                                hop_stats[idx].record_loss();
+                for res in round_results {
+                    let idx = (res.hop - 1) as usize;
+                    if idx < hop_stats.len() {
+                        if let Some(rtt) = res.rtt_ms {
+                            hop_stats[idx].record_success(rtt);
+                        } else {
+                            hop_stats[idx].record_loss();
+                        }
+                        if let Some(ip) = res.responder_ip {
+                            let ip_str = ip.to_string();
+                            hop_ips[idx] = Some(ip_str.clone());
+                            if queried_ips.insert(ip_str.clone()) {
+                                let cache_ref = meta_cache.clone();
+                                tokio::spawn(async move {
+                                    let meta = mtr::lookup_ip_meta(&ip_str).await;
+                                    cache_ref.lock().await.insert(ip_str, meta);
+                                });
                             }
-                            if let Some(ip) = res.responder_ip {
-                                hop_ips[idx] = Some(ip.to_string());
-                            }
-                            if res.reached_target {
-                                round_reached = Some(round_reached.map_or(res.hop, |c| c.min(res.hop)));
-                            }
+                        }
+                        if res.reached_target {
+                            round_reached = Some(round_reached.map_or(res.hop, |c| c.min(res.hop)));
                         }
                     }
                 }
@@ -379,16 +410,22 @@ impl TaskManager {
                     reached_hop = Some(rh);
                 }
 
+                let cache_snapshot = meta_cache.lock().await.clone();
                 let emit_len = reached_hop.unwrap_or(limit_hop) as usize;
                 let hops: Vec<MtrHopStat> = (0..emit_len)
                     .map(|i| {
                         let s = &hop_stats[i];
+                        let ip_opt = hop_ips[i].clone();
+                        let (asn, location) = ip_opt
+                            .as_deref()
+                            .and_then(|ip| cache_snapshot.get(ip).cloned())
+                            .unwrap_or((None, None));
                         MtrHopStat {
                             hop: (i + 1) as u8,
-                            ip: hop_ips[i].clone(),
+                            ip: ip_opt,
                             hostname: None,
-                            asn: None,
-                            location: None,
+                            asn,
+                            location,
                             sent: s.sent,
                             received: s.received,
                             lost: s.lost,
@@ -419,16 +456,22 @@ impl TaskManager {
             }
 
             tasks.lock().await.remove(&tid);
+            let cache_snapshot = meta_cache.lock().await.clone();
             let emit_len = reached_hop.unwrap_or(max_hops) as usize;
             let hops: Vec<MtrHopStat> = (0..emit_len)
                 .map(|i| {
                     let s = &hop_stats[i];
+                    let ip_opt = hop_ips[i].clone();
+                    let (asn, location) = ip_opt
+                        .as_deref()
+                        .and_then(|ip| cache_snapshot.get(ip).cloned())
+                        .unwrap_or((None, None));
                     MtrHopStat {
                         hop: (i + 1) as u8,
-                        ip: hop_ips[i].clone(),
+                        ip: ip_opt,
                         hostname: None,
-                        asn: None,
-                        location: None,
+                        asn,
+                        location,
                         sent: s.sent,
                         received: s.received,
                         lost: s.lost,

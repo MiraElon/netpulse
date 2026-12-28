@@ -1,5 +1,7 @@
 import { useMemo, useState } from "react";
 import { ExecutionConsole, type ExecutionLogItem } from "../../components/ExecutionConsole";
+import { TargetInput } from "../../components/TargetInput";
+import { addTargetHistory } from "../../lib/historyStore";
 
 interface CidrResult {
   network: string;
@@ -66,6 +68,7 @@ function calcCidr(input: string): CidrResult | null {
 
 export function CidrCalculator() {
   const [cidr, setCidr] = useState("192.168.1.10/24");
+  const [historyVersion, setHistoryVersion] = useState(0);
   const result = useMemo(() => calcCidr(cidr), [cidr]);
 
   const execLogs: ExecutionLogItem[] = useMemo(() => {
@@ -97,24 +100,33 @@ export function CidrCalculator() {
   }, [cidr, result]);
 
   return (
-    <div className="space-y-4">
-      <div>
+    <div className="flex h-full min-h-0 flex-col gap-3.5">
+      <div className="shrink-0">
         <h2 className="text-xl font-semibold text-black/90 dark:text-white/95">IP / CIDR 子网计算器</h2>
         <p className="text-xs text-black/50 dark:text-white/50">
-          输入 IPv4 CIDR（如 10.0.12.5/22），实时计算网段、掩码与可用地址范围
+          输入 IPv4 CIDR（如 10.0.12.5/22），实时计算网段、掩码与可用地址范围（按回车保存到历史）
         </p>
       </div>
 
-      <div className="mac-card rounded-2xl p-5">
+      <div className="mac-card min-h-0 flex-1 overflow-y-auto rounded-2xl p-5">
         <label className="mb-1.5 block text-[11px] font-medium text-black/55 dark:text-white/55">
           IPv4 / 前缀长度
         </label>
-        <input
-          value={cidr}
-          onChange={(e) => setCidr(e.target.value)}
-          placeholder="例如 192.168.1.10/24"
-          className="w-full max-w-md rounded-xl border border-black/[0.1] bg-white px-3.5 py-2 font-mono text-sm text-black/90 focus:border-[#007AFF] focus:ring-2 focus:ring-[#007AFF]/20 focus:outline-none dark:border-white/[0.12] dark:bg-black/30 dark:text-white/95 dark:focus:border-[#0A84FF]"
-        />
+        <div className="max-w-md">
+          <TargetInput
+            category="cidr"
+            value={cidr}
+            onChange={setCidr}
+            onEnter={() => {
+              if (result) {
+                addTargetHistory("cidr", cidr.trim());
+                setHistoryVersion((v) => v + 1);
+              }
+            }}
+            historyVersion={historyVersion}
+            placeholder="例如 192.168.1.10/24"
+          />
+        </div>
 
         {result ? (
           <div className="mt-5 grid grid-cols-1 gap-3 md:grid-cols-2">

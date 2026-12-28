@@ -195,9 +195,9 @@ export function MonitorWorkbench() {
   };
 
   return (
-    <div className="space-y-4">
+    <div className="flex h-full min-h-0 flex-col gap-3.5">
       {/* 顶部控制栏 */}
-      <div className="mac-card space-y-3 rounded-2xl p-4">
+      <div className="mac-card shrink-0 space-y-3 rounded-2xl p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-base font-semibold text-black/90 dark:text-white/95">
@@ -291,7 +291,8 @@ export function MonitorWorkbench() {
       </div>
 
       {/* 节点卡片网格 */}
-      <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
+      <div className="min-h-0 flex-1 overflow-y-auto pr-0.5">
+        <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-3">
         {targets.map((t) => {
           const st = statsMap[t.id];
           const lossPct = st && st.sent > 0 ? (st.lost / st.sent) * 100 : 0;
@@ -359,6 +360,7 @@ export function MonitorWorkbench() {
             </div>
           );
         })}
+        </div>
       </div>
 
       {/* 底部执行信息 */}
