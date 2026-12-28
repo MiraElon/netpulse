@@ -1,0 +1,17 @@
+# 依赖与构建产物
+node_modules/
+dist/
+target/
+src-tauri/target/
+
+# 本地数据与日志
+*.db
+*.db-wal
+*.db-shm
+*.log
+
+# 系统与编辑器
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

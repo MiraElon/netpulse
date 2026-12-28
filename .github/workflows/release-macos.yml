@@ -1,0 +1,88 @@
+name: Release macOS DMG (Apple Silicon M1 / Universal)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "macOS 构建目标架构（M1/M2/M3/M4 选 aarch64-apple-darwin 体积更小编译更快）"
+        required: true
+        default: "aarch64-apple-darwin"
+        type: choice
+        options:
+          - aarch64-apple-darwin
+          - universal-apple-darwin
+
+permissions:
+  contents: write
+
+jobs:
+  release-macos:
+    name: Build macOS DMG (${{ github.event.inputs.target || 'universal-apple-darwin' }})
+    runs-on: macos-latest
+    env:
+      BUILD_TARGET: ${{ github.event.inputs.target || 'universal-apple-darwin' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Check signing secrets
+        id: sign_check
+        env:
+          HAS_CERT: ${{ secrets.APPLE_CERTIFICATE != '' }}
+        run: |
+          if [ "$HAS_CERT" = "true" ]; then
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build Signed & Notarized DMG (when Apple secrets configured)
+        if: steps.sign_check.outputs.signed == 'true'
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: "NetPulse ${{ github.ref_name }}"
+          releaseBody: "macOS DMG 已使用 Apple Developer ID 签名并完成公证。"
+          releaseDraft: true
+          prerelease: false
+          args: --target ${{ env.BUILD_TARGET }}
+
+      - name: Build Unsigned Test DMG (no Apple Developer ID secrets yet)
+        if: steps.sign_check.outputs.signed == 'false'
+        run: npx tauri build --target ${{ env.BUILD_TARGET }}
+
+      - name: Upload DMG Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NetPulse-${{ env.BUILD_TARGET }}-dmg
+          path: target/${{ env.BUILD_TARGET }}/release/bundle/dmg/*.dmg
+          if-no-files-found: warn
+
+      - name: Compute DMG SHA256 for Homebrew Cask
+        run: |
+          ls -lh target/${{ env.BUILD_TARGET }}/release/bundle/dmg/*.dmg
+          shasum -a 256 target/${{ env.BUILD_TARGET }}/release/bundle/dmg/*.dmg

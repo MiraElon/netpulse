@@ -1,0 +1,21 @@
+[package]
+name = "netpulse-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "netpulse_app_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.0", features = [] }
+
+[dependencies]
+netpulse-core = { path = "../crates/netpulse-core" }
+tauri = { version = "2.3", features = ["tray-icon"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tokio = { version = "1.43", features = ["rt-multi-thread", "macros"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
